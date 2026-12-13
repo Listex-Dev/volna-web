@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
+    background: transparent !important;
+    font: 13px/1.3 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    color: #fff;
+  }
+  .stage {
+    width: 100%; height: 100%;
+    display: flex; justify-content: center; align-items: flex-start;
+    padding-top: 2px;
+  }
+  body.docked .stage { padding-top: 0; }
+
+  #island {
+    --accent: #a78bfa;
+    --scale: 1;
+    position: relative;
+    width: 210px;
+    height: 36px;
+    border-radius: 22px;
+    background: #050507;
+    border: 1px solid rgba(255, 255, 255, 0.17);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    cursor: pointer;
+    contain: layout style paint;
+    will-change: width, height, border-radius, transform;
+    transform-origin: top center;
+    transform: translateZ(0) scale(var(--scale));
+    transition:
+      width 310ms cubic-bezier(0.32, 0.72, 0, 1),
+      height 310ms cubic-bezier(0.32, 0.72, 0, 1),
+      border-radius 310ms cubic-bezier(0.32, 0.72, 0, 1),
+      transform 240ms cubic-bezier(0.22, 1.08, 0.36, 1);
+  }
+  body.docked #island {
+    border-top: 0;
+    border-radius: 0 0 22px 22px;
+  }
+  #island.has-track { width: 248px; height: 38px; }
+  #island.kick { transform: translateZ(0) scale(calc(var(--scale) * 1.04)); }
+  #island.expanded {
+    width: 416px;
+    height: 178px;
+    border-radius: 34px;
+    cursor: default;
+    transition:
+      width 420ms cubic-bezier(0.22, 1.07, 0.36, 1),
+      height 420ms cubic-bezier(0.22, 1.07, 0.36, 1),
+      border-radius 420ms cubic-bezier(0.22, 1.07, 0.36, 1),
+      transform 260ms cubic-bezier(0.22, 1.08, 0.36, 1);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  body.docked #island.expanded { border-radius: 0 0 32px 32px; }
+
+  /* Фиксированный размер GPU-слоя свечения: браузер не пересчитывает blur на каждом кадре анимации */
+  .glow {
+    position: absolute; left: 50%; top: 50%; width: 460px; height: 220px; z-index: 0;
+    transform: translate(-50%, -50%) translateZ(0);
+    background: center / cover no-repeat;
+    filter: blur(26px) saturate(1.4) brightness(0.44);
+    opacity: 0.42;
+    will-change: opacity;
+    transition: opacity 320ms ease;
+    pointer-events: none;
+  }
+  #island.expanded .glow { opacity: 0.6; }
+  .scrim {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(5,5,7,0.86) 0%, rgba(12,12,16,0.58) 100%);
+  }
+
+  /* Компактная пилюля */
+  .compact {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px 0 8px; gap: 10px;
+    will-change: opacity, transform;
+    transition: opacity 160ms ease, transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  #island.expanded .compact { opacity: 0; pointer-events: none; transform: translateZ(0) scale(0.94); }
+
+  .c-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .c-art {
+    width: 24px; height: 24px; border-radius: 7px; object-fit: cover; flex: none;
+    background: rgba(255,255,255,0.1); display: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+  }
+  #island.has-track .c-art.loaded { display: block; }
+  .c-logo {
+    width: 24px; height: 24px; border-radius: 7px; flex: none;
+    display: flex; align-items: center; justify-content: center; gap: 2.5px;
+    background: rgba(255,255,255,0.1);
+  }
+  .c-logo i { display: block; width: 2.5px; border-radius: 2px; background: #fff; }
+  .c-logo i:nth-child(1) { height: 7px; }
+  .c-logo i:nth-child(2) { height: 13px; }
+  .c-logo i:nth-child(3) { height: 9px; }
+  #island.has-track .c-logo.hide-when-art { display: none; }
+
+  .c-mid {
+    flex: 1; text-align: center; min-width: 0;
+    font-weight: 600; font-size: 13px; letter-spacing: 0.2px;
+    color: rgba(255,255,255,0.92);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .c-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent); flex: none;
+  }
+  #island.has-track .c-dot { display: none; }
+
+  /* Эквалайзер из 4 полос */
+  .eq { display: none; align-items: center; gap: 2.5px; height: 16px; flex: none; }
+  #island.has-track .eq { display: flex; }
+  .eq i {
+    display: block; width: 3px; height: 14px; border-radius: 99px;
+    background: var(--accent);
+    transform: scaleY(0.28);
+    transform-origin: center;
+    transition: transform 220ms ease;
+  }
+  #island.playing .eq i { animation: bounce 0.72s ease-in-out infinite alternate; }
+  #island.playing .eq i:nth-child(1) { animation-duration: 0.56s; animation-delay: -0.1s; }
+  #island.playing .eq i:nth-child(2) { animation-duration: 0.74s; animation-delay: -0.35s; }
+  #island.playing .eq i:nth-child(3) { animation-duration: 0.48s; animation-delay: -0.22s; }
+  #island.playing .eq i:nth-child(4) { animation-duration: 0.66s; animation-delay: -0.44s; }
+  @keyframes bounce {
+    0% { transform: scaleY(0.22); }
+    100% { transform: scaleY(1); }
+  }
+
+  /* Раскрытый плеер Dynamic Island */
+  .full {
+    position: absolute; inset: 0; z-index: 2;
+    padding: 14px 18px 14px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    opacity: 0; pointer-events: none; transform: translate3d(0, -6px, 0) scale(0.97);
+    will-change: opacity, transform;
+    transition: opacity 180ms ease, transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  #island.expanded .full {
+    opacity: 1; pointer-events: auto; transform: translate3d(0, 0, 0) scale(1);
+    transition: opacity 240ms ease 90ms, transform 320ms cubic-bezier(0.22, 1.04, 0.36, 1) 50ms;
+  }
+
+  .f-top {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .f-art {
+    width: 54px; height: 54px; border-radius: 14px; object-fit: cover; flex: none;
+    background: rgba(255,255,255,0.09);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+  }
+  .f-meta { flex: 1; min-width: 0; }
+  .f-title {
+    font-size: 14.5px; font-weight: 650; color: #fff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .f-artist {
+    font-size: 12.5px; color: rgba(255,255,255,0.65); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .f-badge {
+    font-size: 11px; color: rgba(255,255,255,0.42); margin-top: 2px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .f-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+  .f-clock { font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,0.55); }
+
+  /* Прогресс-бар с перемоткой */
+  .f-prog { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .f-time { font-size: 11px; color: rgba(255,255,255,0.5); font-variant-numeric: tabular-nums; min-width: 32px; }
+  .f-time.rem { text-align: right; }
+  .bar-wrap {
+    flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer;
+  }
+  .bar-bg {
+    width: 100%; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.18);
+    overflow: hidden; transition: height 140ms ease;
+  }
+  .bar-wrap:hover .bar-bg { height: 6px; }
+  .bar-fill {
+    height: 100%; width: 0%; border-radius: 99px; background: #fff;
+    transition: width 1s linear;
+  }
+
+  /* Кнопки управления */
+  .f-ctrl {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .f-main-btns { display: flex; align-items: center; gap: 12px; }
+  .btn {
+    border: 0; background: transparent; color: rgba(255,255,255,0.82);
+    width: 34px; height: 34px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background 150ms ease, transform 120ms ease, color 150ms ease;
+  }
+  .btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+  .btn:active { transform: scale(0.9); }
+  .btn svg { width: 17px; height: 17px; fill: currentColor; }
+  .btn.play {
+    width: 40px; height: 40px; background: #fff; color: #09090b;
+    box-shadow: 0 4px 14px rgba(255,255,255,0.22);
+  }
+  .btn.play:hover { background: #ecebf0; color: #09090b; }
+  .btn.liked { color: #ff4f79; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div id="island">
+    <div class="glow" id="glow"></div>
+    <div class="scrim"></div>
+
+    <div class="compact">
+      <div class="c-left">
+        <img class="c-art" id="c-art" alt="">
+        <div class="c-logo" id="c-logo"><i></i><i></i><i></i></div>
+      </div>
+      <div class="c-mid" id="c-mid">Волна</div>
+      <div class="c-dot"></div>
+      <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+
+    <div class="full">
+      <div class="f-top">
+        <img class="f-art" id="f-art" alt="">
+        <div class="f-meta">
+          <div class="f-title" id="f-title">Ничего не играет</div>
+          <div class="f-artist" id="f-artist">Откройте трек в Волне</div>
+          <div class="f-badge"><span>Волна · SoundCloud</span></div>
+        </div>
+        <div class="f-right">
+          <span class="f-clock" id="f-clock"></span>
+          <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <div class="f-prog">
+        <span class="f-time" id="t-el">0:00</span>
+        <div class="bar-wrap" id="bar-wrap" title="Перемотать">
+          <div class="bar-bg"><div class="bar-fill" id="bar-fill"></div></div>
+        </div>
+        <span class="f-time rem" id="t-rem">-0:00</span>
+      </div>
+
+      <div class="f-ctrl">
+        <button class="btn" id="b-like" title="Лайк">
+          <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        </button>
+        <div class="f-main-btns">
+          <button class="btn" id="b-prev" title="Предыдущий">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button class="btn play" id="b-play" title="Пауза / играть">
+            <svg id="play-ico" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button class="btn" id="b-next" title="Следующий">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+        <button class="btn" id="b-open" title="Открыть Волну">
+          <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const island = document.getElementById("island");
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  let expanded = false, hoverMode = true, showClock = true, scale = 1, lastTitle = "", lastPlaying = null;
+  let leaveTimer = null, shrinkTimer = null;
+
+  const fmt = (sec) => {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+  const nowClock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  function updateClock() {
+    const t = nowClock();
+    document.getElementById("f-clock").textContent = t;
+    if (showClock || !island.classList.contains("has-track")) {
+      document.getElementById("c-mid").textContent = t;
+    }
+  }
+  updateClock();
+  setInterval(updateClock, 5000);
+
+  window.startExpand = () => {
+    if (!expanded) return;
+    requestAnimationFrame(() => {
+      if (expanded) island.classList.add("expanded");
+    });
+  };
+
+  function setExpanded(next) {
+    if (expanded === next) return;
+    expanded = next;
+    clearTimeout(shrinkTimer);
+    if (expanded) {
+      // Сначала Rust атомарно расширяет прозрачное окно, затем вызывает window.startExpand() без рывка.
+      post({ action: "resize", expanded: true, scale });
+    } else {
+      island.classList.remove("expanded");
+      shrinkTimer = setTimeout(() => {
+        if (!expanded) post({ action: "resize", expanded: false, scale });
+      }, 340);
+    }
+  }
+
+  island.addEventListener("mouseenter", () => {
+    clearTimeout(leaveTimer);
+    if (hoverMode && !expanded) setExpanded(true);
+  });
+  island.addEventListener("mouseleave", () => {
+    clearTimeout(leaveTimer);
+    if (expanded) leaveTimer = setTimeout(() => setExpanded(false), 260);
+  });
+  island.addEventListener("click", (e) => {
+    if (e.target.closest("button, #bar-wrap")) return;
+    if (!expanded) setExpanded(true);
+    else if (!hoverMode) setExpanded(false);
+  });
+
+  document.getElementById("b-play").onclick = () => post({ action: "play" });
+  document.getElementById("b-prev").onclick = () => post({ action: "prev" });
+  document.getElementById("b-next").onclick = () => post({ action: "next" });
+  document.getElementById("b-like").onclick = () => post({ action: "like" });
+  document.getElementById("b-open").onclick = () => post({ action: "open" });
+  document.getElementById("bar-wrap").onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    post({ action: "seek", ratio });
+  };
+
+  window.toggleIsland = () => setExpanded(!expanded);
+
+  window.update = (d) => {
+    hoverMode = d.hover !== false;
+    showClock = d.clock !== false;
+    scale = Math.max(0.8, Math.min(1.3, Number(d.scale) || 1));
+    island.style.setProperty("--scale", scale);
+    island.style.setProperty("--accent", d.accent && d.accent !== "#ffffff" ? d.accent : "#ff5500");
+    document.body.classList.toggle("docked", d.dock === "dock");
+
+    const hasTrack = !!(d.title && d.title.trim());
+    island.classList.toggle("has-track", hasTrack);
+    island.classList.toggle("playing", !!d.playing);
+
+    if (hasTrack && d.title !== lastTitle) {
+      lastTitle = d.title;
+      island.classList.add("kick");
+      setTimeout(() => island.classList.remove("kick"), 320);
+    }
+
+    const art = d.art || "";
+    const cArt = document.getElementById("c-art");
+    const fArt = document.getElementById("f-art");
+    const cLogo = document.getElementById("c-logo");
+    if (art) {
+      if (cArt.getAttribute("src") !== art) {
+        cArt.src = art;
+        fArt.src = art;
+        document.getElementById("glow").style.backgroundImage = `url("${art}")`;
+      }
+      cArt.classList.add("loaded");
+      cLogo.classList.add("hide-when-art");
+    } else {
+      cArt.classList.remove("loaded");
+      cLogo.classList.remove("hide-when-art");
+      document.getElementById("glow").style.backgroundImage = "";
+    }
+
+    document.getElementById("f-title").textContent = hasTrack ? d.title : "Ничего не играет";
+    document.getElementById("f-artist").textContent = hasTrack ? (d.artist || "SoundCloud") : "Включите трек в Волне";
+    document.getElementById("c-mid").textContent = showClock || !hasTrack ? nowClock() : d.title;
+
+    const dur = Number(d.duration) || 0;
+    const el = Number(d.elapsed) || 0;
+    document.getElementById("t-el").textContent = fmt(el);
+    document.getElementById("t-rem").textContent = dur > 0 ? `-${fmt(dur - el)}` : "-0:00";
+    document.getElementById("bar-fill").style.width = dur > 0 ? `${Math.min(100, (el / dur) * 100)}%` : "0%";
+
+    const isPlaying = !!d.playing;
+    if (isPlaying !== lastPlaying) {
+      lastPlaying = isPlaying;
+      document.getElementById("play-ico").innerHTML = isPlaying
+        ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
+        : '<path d="M8 5v14l11-7z"/>';
+    }
+    document.getElementById("b-like").classList.toggle("liked", !!d.liked);
+  };
+</script>
+</body>
+</html>

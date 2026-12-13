@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+
+# Frontend dependencies & build output
+/frontend/node_modules/
+/frontend/dist/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+session.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
